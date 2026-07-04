@@ -1,0 +1,36 @@
+orchestrator:
+  # Number of events to keep in the analysis window
+  analysis_window: 20
+
+  # How often the orchestrator runs its periodic analysis loop (seconds)
+  # This is independent of incoming events — the AI thinks on its own cadence
+  analysis_interval_seconds: 15
+
+  # Minimum seconds between sending instructions to agents (prevents flooding)
+  # Keep low during testing; raise to 120+ in production
+  cooldown_seconds: 30
+
+  scenarios:
+    - name: cross_channel_detected
+      description: >
+        If you see both an "email.received" event AND a "whatsapp.received" event
+        in the current event window, this means a customer has contacted us on two
+        channels. Send an instruction to "whatsapp-agent" to send a follow-up message
+        to the last WhatsApp contact, acknowledging that we have also received their
+        email and that our team is handling both. The structured action type should be
+        "send_followup_message" and the message should be warm and professional.
+
+    - name: urgent_email_detected
+      description: >
+        If an "email.received" event has an "aiDraft" field containing words like
+        "urgent", "immediately", "critical", "asap", or "refund", send an instruction
+        to "whatsapp-agent" to proactively notify the last WhatsApp contact that we
+        have received a priority query and will respond quickly. The structured action
+        type should be "send_followup_message".
+
+    - name: high_volume_alert
+      description: >
+        If there are more than 5 events in the window from any single agent within
+        a short time, this might indicate unusual activity. Send an instruction to
+        that agent with type "log_alert" to flag this for human review. Only apply
+        this if the events are all "whatsapp.received" or all "email.received".

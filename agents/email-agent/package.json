@@ -1,0 +1,14 @@
+{
+  "name": "@orchestration/email-agent",
+  "version": "1.0.0",
+  "dependencies": {
+    "@google/generative-ai": "^0.21.0",
+    "@orchestration/sdk-client": "*",
+    "dotenv": "^16.4.0",
+    "imapflow": "^1.0.162",
+    "mailparser": "^3.6.9"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.4.4"
+  }
+}

@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Environment / secrets
+.env
+.env.local
+.env.*.local
+
+# Project-specific runtime output
+events.log.jsonl
+*.log.jsonl
+
+# TypeScript / build output
+dist/
+*.tsbuildinfo
+
+# Logs and debug
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# OS files (Windows + macOS)
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editor / IDE (local only)
+.vscode/
+.idea/
+*.swp
+*~
