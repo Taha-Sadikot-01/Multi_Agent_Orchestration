@@ -26,10 +26,46 @@ if (!GOOGLE_API_KEY) {
 const genAI = new GoogleGenerativeAI(GOOGLE_API_KEY);
 
 // ─── Orchestration Client ────────────────────────────────────────────────────
+// The manifest is the agent's self-declaration: what events it emits and what
+// instructions it can receive. The bus stores this and sends it to the
+// orchestrator, which rebuilds its AI prompt dynamically — no orchestrator
+// code changes are needed when this agent is added, removed, or updated.
 
 const orchClient = new OrchestrationClient({
   agentId: 'email-agent',
   agentType: 'email',
+  manifest: {
+    version: '1.0.0',
+    description:
+      'Monitors Gmail Primary inbox via IMAP. Generates AI draft replies shown in the console (not sent). ' +
+      'Polls at a configurable interval and skips non-Primary categories (Promotions, Social, Updates, Forums).',
+    events: [
+      {
+        name: 'email.received',
+        description: 'A new email arrived in the Gmail Primary inbox and an AI draft reply was generated.',
+        schema: {
+          from:        'string — sender name and address',
+          subject:     'string — email subject line',
+          bodyPreview: 'string — first 300 characters of the email body',
+          aiDraft:     'string — AI-generated draft reply (not sent to sender)',
+          uid:         'number — IMAP UID of the message (monotonically increasing)',
+        },
+      },
+    ],
+    instructions: [
+      {
+        name: 'log_alert',
+        description: 'Log a human-review alert to the console for unusual or high-priority email activity.',
+        parameters: {
+          reason: {
+            type: 'string',
+            description: 'Explanation of why this alert was triggered (shown to the human operator)',
+            required: true,
+          },
+        },
+      },
+    ],
+  },
 });
 
 // ─── Types ───────────────────────────────────────────────────────────────────

@@ -7,9 +7,9 @@ import * as dotenv from 'dotenv';
 
 dotenv.config({ path: path.join(process.cwd(), '.env') });
 
-// ─── Config ──────────────────────────────────────────────────────────────────
+// ─── Config ───────────────────────────────────────────────────────────────────
 
-const BUS_URL = process.env['BUS_URL'] ?? 'ws://localhost:8765';
+const BUS_URL       = process.env['BUS_URL'] ?? 'ws://localhost:8765';
 const GOOGLE_API_KEY = process.env['GOOGLE_API_KEY'] ?? '';
 
 if (!GOOGLE_API_KEY) {
@@ -36,16 +36,16 @@ interface Rules {
 }
 
 const rulesPath = path.join(process.cwd(), 'rules.yaml');
-const rules = yaml.load(fs.readFileSync(rulesPath, 'utf8')) as Rules;
+const rules     = yaml.load(fs.readFileSync(rulesPath, 'utf8')) as Rules;
 
 const ANALYSIS_WINDOW      = rules.orchestrator?.analysis_window ?? 20;
 const ANALYSIS_INTERVAL_MS = (rules.orchestrator?.analysis_interval_seconds ?? 15) * 1_000;
 const COOLDOWN_MS          = (rules.orchestrator?.cooldown_seconds ?? 30) * 1_000;
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 interface AgentMessage {
-  type: string;
+  type: 'register' | 'event' | 'instruction' | 'heartbeat' | 'manifest' | 'registry_updated';
   agentId: string;
   agentType: string;
   targetAgentId?: string;
@@ -61,14 +61,183 @@ interface OrchestratorDecision {
   reason?: string;
 }
 
-// ─── State ───────────────────────────────────────────────────────────────────
+// Mirrors AgentManifest from the SDK
+interface AgentManifest {
+  agentId: string;
+  agentType: string;
+  version: string;
+  description: string;
+  events: Array<{ name: string; description: string; schema: Record<string, string> }>;
+  instructions: Array<{
+    name: string;
+    description: string;
+    parameters: Record<string, { type: string; description: string; required?: boolean }>;
+  }>;
+}
 
-const eventWindow: AgentMessage[]   = [];
-let lastInstructionTime             = 0;  // when we last sent an instruction
+// ─── State ────────────────────────────────────────────────────────────────────
+
+const eventWindow: AgentMessage[]     = [];
+/** Live capability registry — rebuilt whenever any agent connects/disconnects */
+const capabilityRegistry              = new Map<string, AgentManifest>();
+let lastInstructionTime               = 0;
 let reactiveDebounce: ReturnType<typeof setTimeout> | null = null;
-let ws: WebSocket | null            = null;
+let ws: WebSocket | null              = null;
 
-// ─── Instruction Sender ──────────────────────────────────────────────────────
+// ─── Dynamic Prompt Builder ───────────────────────────────────────────────────
+// This replaces the previously hardcoded agent list.
+// When a new agent connects with a manifest, the registry updates automatically
+// and the next analysis call picks up the new agent — zero code changes needed.
+
+function buildSystemPrompt(trigger: string, canAct: boolean, cooldownRemaining: number, eventCount: number): string {
+  // ── Agent capability section ──────────────────────────────────────────────
+  let agentSection: string;
+
+  if (capabilityRegistry.size === 0) {
+    agentSection = '(No agents have registered capability manifests yet. Wait for agents to connect.)';
+  } else {
+    agentSection = [...capabilityRegistry.values()].map((m) => {
+      const eventsBlock = m.events.length === 0
+        ? '    (none declared)'
+        : m.events.map((e) => {
+            const fields = Object.entries(e.schema)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(', ');
+            return `    • "${e.name}" — ${e.description}\n      Fields: { ${fields} }`;
+          }).join('\n');
+
+      const instructionsBlock = m.instructions.length === 0
+        ? '    (none declared — cannot receive orchestrator instructions)'
+        : m.instructions.map((i) => {
+            const params = Object.entries(i.parameters)
+              .map(([k, p]) => `${k} (${p.type}${p.required ? ', required' : ', optional'}): ${p.description}`)
+              .join('; ');
+            return `    • "${i.name}" — ${i.description}\n      Params: { ${params} }`;
+          }).join('\n');
+
+      return [
+        `Agent "${m.agentId}" (type: ${m.agentType}, v${m.version})`,
+        `  ${m.description}`,
+        `  Events emitted:`,
+        eventsBlock,
+        `  Instructions accepted:`,
+        instructionsBlock,
+      ].join('\n');
+    }).join('\n\n');
+  }
+
+  // ── Scenario section (from rules.yaml — static config, not hardcoded) ────
+  const scenariosText = (rules.orchestrator?.scenarios ?? [])
+    .map((s) => `Scenario "${s.name}":\n${s.description.trim()}`)
+    .join('\n\n');
+
+  // ── Instruction schema reminder ───────────────────────────────────────────
+  // Build the concrete list of valid (agentId, instructionType) pairs so the
+  // AI cannot hallucinate an instruction that doesn't exist.
+  const validInstructions = [...capabilityRegistry.values()]
+    .flatMap((m) => m.instructions.map((i) => `  • "${m.agentId}" → "${i.name}"`))
+    .join('\n') || '  (none available yet)';
+
+  return `You are the Central Orchestrator AI for a multi-agent customer support system.
+You run on a periodic analysis loop and also react to new events.
+Your role is to monitor all agent activity, detect cross-agent patterns, and coordinate agents.
+
+━━━ CONNECTED AGENTS (auto-discovered from live capability registry) ━━━
+
+${agentSection}
+
+━━━ SCENARIOS TO WATCH FOR (from rules.yaml) ━━━
+
+${scenariosText}
+
+━━━ CONTEXT ━━━
+
+- Analysis trigger: ${trigger} (${trigger === 'periodic' ? 'scheduled periodic check' : 'triggered by new incoming event'})
+- Can send instructions right now: ${canAct ? 'YES' : `NO — cooldown active, ${cooldownRemaining}s remaining`}
+- Event window: ${eventCount} event(s)
+
+━━━ VALID INSTRUCTION TYPES (schema-enforced) ━━━
+
+You may ONLY use these (agentId → instructionType) combinations:
+${validInstructions}
+
+The "type" in your structured response MUST exactly match one of the instruction names above.
+The parameters you include MUST match that instruction's declared parameter schema.
+
+━━━ RESPONSE FORMAT ━━━
+
+Respond with ONLY valid JSON, no markdown, no extra text.
+
+If action is needed AND you can act now:
+{
+  "action": "send_instruction",
+  "targetAgentId": "<one of the agentIds above>",
+  "instruction": "Plain-English description of what the agent should do",
+  "structured": {
+    "type": "<exact instruction name from the agent's declared instructions>",
+    "<param>": "<value matching the instruction parameter schema>"
+  },
+  "reason": "What you observed in the events that led to this decision"
+}
+
+If no action is needed, or cooldown is active:
+{
+  "action": "none",
+  "reason": "Brief explanation of what you observed and why no action is taken right now"
+}
+
+Rules:
+- Only send instructions when there is a clear cross-agent coordination need.
+- "reason" must always explain what you observed, even when action is "none".
+- Messages sent to users must be friendly, professional, and under 160 characters.
+- Never send the same instruction twice for the same situation.`;
+}
+
+// ─── Instruction Schema Validator ─────────────────────────────────────────────
+// Validates the AI's chosen instruction against the agent's declared schema
+// before sending, preventing malformed instructions from reaching agents.
+
+interface ValidationResult {
+  valid: boolean;
+  error?: string;
+}
+
+function validateInstruction(
+  targetAgentId: string,
+  instructionType: string,
+  params: Record<string, unknown>,
+): ValidationResult {
+  const manifest = capabilityRegistry.get(targetAgentId);
+  if (!manifest) {
+    return {
+      valid: false,
+      error: `Agent "${targetAgentId}" has no registered manifest. Cannot validate instruction.`,
+    };
+  }
+
+  const schema = manifest.instructions.find((i) => i.name === instructionType);
+  if (!schema) {
+    const available = manifest.instructions.map((i) => i.name).join(', ') || '(none)';
+    return {
+      valid: false,
+      error: `Unknown instruction "${instructionType}" for "${targetAgentId}". Available: [${available}]`,
+    };
+  }
+
+  // Check required parameters
+  for (const [paramName, paramDef] of Object.entries(schema.parameters)) {
+    if (paramDef.required && !(paramName in params)) {
+      return {
+        valid: false,
+        error: `Missing required parameter "${paramName}" for instruction "${instructionType}" on "${targetAgentId}"`,
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+// ─── Instruction Sender ───────────────────────────────────────────────────────
 
 function sendInstruction(targetAgentId: string, payload: Record<string, unknown>): void {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -88,14 +257,13 @@ function sendInstruction(targetAgentId: string, payload: Record<string, unknown>
   console.log(`[Orchestrator]   ${JSON.stringify(payload, null, 2)}`);
 }
 
-// ─── AI Analysis ─────────────────────────────────────────────────────────────
+// ─── AI Analysis ──────────────────────────────────────────────────────────────
 // Called both periodically (own timer) and reactively (after new events).
-// The cooldown only gates SENDING instructions — analysis always runs so the
-// AI stays aware of the full picture even when it cannot act yet.
+// Analysis always runs; only SENDING is gated by the cooldown.
 
 async function analyzeEvents(trigger: 'periodic' | 'reactive'): Promise<void> {
   const relevant = eventWindow.filter(
-    (e) => e.payload['event'] !== 'agent.connected'
+    (e) => e.payload['event'] !== 'agent.connected',
   );
 
   if (relevant.length === 0) {
@@ -105,18 +273,13 @@ async function analyzeEvents(trigger: 'periodic' | 'reactive'): Promise<void> {
     return;
   }
 
-  const now = Date.now();
-  const canAct = now - lastInstructionTime >= COOLDOWN_MS;
+  const now              = Date.now();
+  const canAct           = now - lastInstructionTime >= COOLDOWN_MS;
   const cooldownRemaining = canAct
     ? 0
     : Math.ceil((COOLDOWN_MS - (now - lastInstructionTime)) / 1_000);
 
-  // Build scenario descriptions from rules.yaml
-  const scenariosText = (rules.orchestrator?.scenarios ?? [])
-    .map((s) => `Scenario "${s.name}":\n${s.description.trim()}`)
-    .join('\n\n');
-
-  // Build event log with relative timestamps so AI can reason about time gaps
+  // Build event log with relative timestamps so the AI can reason about time gaps
   const eventLog = relevant.map((e) => {
     const ageMs  = now - new Date(e.timestamp).getTime();
     const ageSec = Math.round(ageMs / 1_000);
@@ -126,52 +289,17 @@ async function analyzeEvents(trigger: 'periodic' | 'reactive'): Promise<void> {
     return `[${ageStr}] ${e.agentId}: ${JSON.stringify(e.payload)}`;
   }).join('\n');
 
-  const systemPrompt = `You are the Central Orchestrator AI for a multi-agent customer support system.
-You run on a periodic analysis loop and also react to new events.
-Your role is to monitor all agent activity, detect cross-agent patterns, and coordinate agents.
-
-Connected agents:
-- "email-agent": Monitors Gmail Primary inbox. Generates AI draft replies (shown in console, not sent). Emits "email.received" events.
-- "whatsapp-agent": Handles WhatsApp via Twilio sandbox. Sends AI replies automatically. Emits "whatsapp.received" and "whatsapp.replied" events.
-
-Scenarios to watch for:
-${scenariosText}
-
-Context:
-- Analysis trigger: ${trigger} (${trigger === 'periodic' ? 'scheduled periodic check' : 'triggered by new incoming event'})
-- Can send instructions right now: ${canAct ? 'YES' : `NO — cooldown active, ${cooldownRemaining}s remaining`}
-- Event window size: ${relevant.length} events
-
-RESPONSE FORMAT — respond with ONLY valid JSON, no extra text:
-
-If action is needed AND you can act:
-{
-  "action": "send_instruction",
-  "targetAgentId": "whatsapp-agent",
-  "instruction": "Plain-English description of what the agent should do",
-  "structured": {
-    "type": "send_followup_message",
-    "message": "Exact message text to send to the WhatsApp user"
-  }
-}
-
-If no action is needed, or cooldown is active:
-{
-  "action": "none",
-  "reason": "Brief explanation of your analysis and why no action is taken right now"
-}
-
-Rules:
-- Only send instructions when there is a clear cross-agent coordination need.
-- The "reason" field should always explain what you observed in the events, even if action is "none".
-- Messages must be friendly, professional, and under 160 characters.
-- Never send the same instruction twice for the same situation.`;
-
-  const userMessage = `Current event window (most recent first, with relative timestamps):\n\n${eventLog}\n\nAnalyze the full picture and decide if cross-agent coordination is needed.`;
-
   const triggerIcon = trigger === 'periodic' ? '⏱' : '⚡';
-  console.log(`\n[Orchestrator] ${triggerIcon} Analysis (${trigger}) — ${relevant.length} events in window`);
-  console.log(`[Orchestrator]   Can send instructions: ${canAct ? 'YES' : `NO (cooldown: ${cooldownRemaining}s left)`}`);
+  const registryNote = capabilityRegistry.size > 0
+    ? `[${[...capabilityRegistry.keys()].join(', ')}]`
+    : '(empty)';
+
+  console.log(`\n[Orchestrator] ${triggerIcon} Analysis (${trigger}) — ${relevant.length} event(s) in window`);
+  console.log(`[Orchestrator]   Registry: ${registryNote}`);
+  console.log(`[Orchestrator]   Can act : ${canAct ? 'YES' : `NO (cooldown: ${cooldownRemaining}s left)`}`);
+
+  const systemPrompt  = buildSystemPrompt(trigger, canAct, cooldownRemaining, relevant.length);
+  const userMessage   = `Current event window (oldest first, with relative timestamps):\n\n${eventLog}\n\nAnalyze the full picture and decide if cross-agent coordination is needed.`;
 
   try {
     const model = genAI.getGenerativeModel({
@@ -183,7 +311,7 @@ Rules:
     });
 
     const result = await model.generateContent(userMessage);
-    const raw = result.response.text().trim();
+    const raw    = result.response.text().trim();
 
     // Parse decision
     let decision: OrchestratorDecision;
@@ -193,7 +321,7 @@ Rules:
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
       if (!jsonMatch) {
         console.error('[Orchestrator] ✗ Could not parse AI response as JSON');
-        console.error(`[Orchestrator]   Raw response: ${raw}`);
+        console.error(`[Orchestrator]   Raw: ${raw}`);
         return;
       }
       decision = JSON.parse(jsonMatch[0]) as OrchestratorDecision;
@@ -204,14 +332,27 @@ Rules:
       console.log(`[Orchestrator]   Reasoning  : ${decision.reason}`);
     }
 
-    if (decision.action === 'send_instruction' && decision.targetAgentId && canAct) {
-      lastInstructionTime = now;
-      sendInstruction(decision.targetAgentId, {
-        instruction: decision.instruction ?? '',
-        ...decision.structured,
-      });
-    } else if (decision.action === 'send_instruction' && !canAct) {
-      console.log(`[Orchestrator]   Instruction deferred — cooldown active (${cooldownRemaining}s left)`);
+    if (decision.action === 'send_instruction' && decision.targetAgentId) {
+      if (!canAct) {
+        console.log(`[Orchestrator]   Instruction deferred — cooldown active (${cooldownRemaining}s left)`);
+      } else {
+        // ── Schema validation before dispatch ─────────────────────────────────
+        const structuredPayload = decision.structured ?? {};
+        const instructionType   = (structuredPayload['type'] as string) ?? '';
+
+        const validation = validateInstruction(decision.targetAgentId, instructionType, structuredPayload);
+        if (!validation.valid) {
+          console.error(`[Orchestrator] ✗ Instruction blocked — schema validation failed:`);
+          console.error(`[Orchestrator]   ${validation.error}`);
+          console.error(`[Orchestrator]   AI proposed: ${JSON.stringify(decision.structured)}`);
+        } else {
+          lastInstructionTime = now;
+          sendInstruction(decision.targetAgentId, {
+            instruction: decision.instruction ?? '',
+            ...structuredPayload,
+          });
+        }
+      }
     }
 
   } catch (err) {
@@ -223,34 +364,32 @@ Rules:
   console.log('[Orchestrator] ────────────────────────────────────────────────\n');
 }
 
-// ─── Reactive Trigger (debounced) ────────────────────────────────────────────
-// When a new event arrives, we wait 2s for any burst to settle, then analyze.
-// This prevents calling Gemini 10 times when 10 events arrive at once.
+// ─── Reactive Trigger (debounced) ─────────────────────────────────────────────
+// Waits 2s for any burst of events to settle before analyzing.
 
 function triggerReactiveAnalysis(): void {
   if (reactiveDebounce) clearTimeout(reactiveDebounce);
   reactiveDebounce = setTimeout(() => {
     analyzeEvents('reactive').catch((e) =>
-      console.error('[Orchestrator] Reactive analysis error:', e)
+      console.error('[Orchestrator] Reactive analysis error:', e),
     );
   }, 2_000);
 }
 
 // ─── Periodic Analysis Loop ───────────────────────────────────────────────────
-// This is the "own intelligence" the orchestrator has — it thinks on its own
-// schedule, not just when agents poke it. Useful for detecting time-based
-// patterns like "email came in 5 minutes ago, no WhatsApp follow-up yet."
+// The orchestrator's own intelligence — thinks on its own schedule, not just
+// when agents poke it. Enables time-gap reasoning like "no follow-up in 5 min."
 
 function startPeriodicLoop(): void {
-  console.log(`[Orchestrator] ⏱ Periodic analysis loop started (every ${ANALYSIS_INTERVAL_MS / 1_000}s)`);
+  console.log(`[Orchestrator] ⏱ Periodic loop started (every ${ANALYSIS_INTERVAL_MS / 1_000}s)`);
   setInterval(() => {
     analyzeEvents('periodic').catch((e) =>
-      console.error('[Orchestrator] Periodic analysis error:', e)
+      console.error('[Orchestrator] Periodic analysis error:', e),
     );
   }, ANALYSIS_INTERVAL_MS);
 }
 
-// ─── Bus Connection ──────────────────────────────────────────────────────────
+// ─── Bus Connection ───────────────────────────────────────────────────────────
 
 function connect(): void {
   console.log(`[Orchestrator] Connecting to bus at ${BUS_URL}...`);
@@ -265,6 +404,8 @@ function connect(): void {
       timestamp: new Date().toISOString(),
       payload: {},
     }));
+    // Note: the bus will re-send the full capability registry automatically
+    // after the orchestrator registers, so no manual request is needed.
   });
 
   ws.on('message', (raw: Buffer) => {
@@ -275,23 +416,49 @@ function connect(): void {
       return;
     }
 
+    // ── Capability Registry Update ────────────────────────────────────────────
+    // The bus pushes this whenever any agent's manifest changes.
+    // This is what makes the system fully dynamic — zero orchestrator code
+    // changes needed when adding a new agent type.
+    if (msg.type === 'registry_updated') {
+      const registry = msg.payload['registry'] as Record<string, AgentManifest> | undefined;
+      if (!registry) return;
+
+      capabilityRegistry.clear();
+      for (const [id, manifest] of Object.entries(registry)) {
+        capabilityRegistry.set(id, manifest);
+      }
+
+      console.log(`\n[Orchestrator] 📋 Capability registry updated — ${capabilityRegistry.size} agent(s) with manifests:`);
+      for (const [id, m] of capabilityRegistry) {
+        const eventNames       = m.events.map((e) => e.name).join(', ') || '(none)';
+        const instructionNames = m.instructions.map((i) => i.name).join(', ') || '(none)';
+        console.log(`  • ${id} v${m.version}`);
+        console.log(`    Events     : ${eventNames}`);
+        console.log(`    Instructions: ${instructionNames}`);
+      }
+      console.log('');
+      return;
+    }
+
+    // ── Incoming Events ───────────────────────────────────────────────────────
     if (msg.type !== 'event') return;
 
     const eventName = (msg.payload['event'] as string) ?? 'unknown';
-    console.log(`[Orchestrator] ← New event from "${msg.agentId}": ${eventName}`);
+    console.log(`[Orchestrator] ← Event from "${msg.agentId}": ${eventName}`);
 
-    // Add to sliding window
+    // Sliding window
     eventWindow.push(msg);
     if (eventWindow.length > ANALYSIS_WINDOW) eventWindow.shift();
 
-    // Debounced reactive analysis — fires 2s after the last event in a burst
+    // Trigger reactive analysis (debounced)
     if (eventName !== 'agent.connected') {
       triggerReactiveAnalysis();
     }
   });
 
   ws.on('close', () => {
-    console.log('[Orchestrator] Disconnected. Reconnecting in 5s...');
+    console.log('[Orchestrator] Disconnected from bus. Reconnecting in 5s...');
     setTimeout(connect, 5_000);
   });
 
@@ -303,17 +470,21 @@ function connect(): void {
 // ─── Boot ─────────────────────────────────────────────────────────────────────
 
 console.log('');
-console.log('╔══════════════════════════════════════════════╗');
-console.log('║        Central Orchestrator AI               ║');
-console.log(`║  Analysis every : ${ANALYSIS_INTERVAL_MS / 1_000}s (periodic loop)        ║`);
-console.log(`║  Instruction gap: ${COOLDOWN_MS / 1_000}s min between actions  ║`);
-console.log(`║  Event window   : last ${ANALYSIS_WINDOW} events               ║`);
-console.log('╚══════════════════════════════════════════════╝');
+console.log('╔══════════════════════════════════════════════════════╗');
+console.log('║        Central Orchestrator AI                        ║');
+console.log(`║  Analysis every : ${String(ANALYSIS_INTERVAL_MS / 1_000).padEnd(4)}s (periodic loop)         ║`);
+console.log(`║  Instruction gap: ${String(COOLDOWN_MS / 1_000).padEnd(4)}s min between actions    ║`);
+console.log(`║  Event window   : last ${String(ANALYSIS_WINDOW).padEnd(3)} events                  ║`);
+console.log('║  Discovery mode : dynamic (Capability Manifest)       ║');
+console.log('╚══════════════════════════════════════════════════════╝');
 console.log('');
-console.log('[Orchestrator] Active scenarios from rules.yaml:');
+console.log('[Orchestrator] Scenarios loaded from rules.yaml:');
 (rules.orchestrator?.scenarios ?? []).forEach((s) =>
-  console.log(`  • ${s.name}`)
+  console.log(`  • ${s.name}`),
 );
+console.log('');
+console.log('[Orchestrator] Waiting for agents to register manifests...');
+console.log('[Orchestrator] (Prompt is built dynamically — no hardcoded agent list)');
 console.log('');
 
 connect();

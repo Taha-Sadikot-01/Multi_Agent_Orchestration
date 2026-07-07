@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceDots – Bubble Options</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f3eeff;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Page background ── */
+    .bg {
+      position: fixed; inset: 0;
+      background: radial-gradient(ellipse 90% 50% at 50% 0%,
+        #e0d4ff 0%, #f0eaff 50%, #fafafa 100%);
+    }
+
+    /* ── Decorative wave lines ── */
+    .wave-lines {
+      position: fixed; left: 0; right: 0; bottom: 28%;
+      height: 100px; opacity: .3; pointer-events: none;
+    }
+
+    /* ── Nav ── */
+    nav {
+      position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+      background: #fff; border-radius: 50px;
+      padding: 12px 28px; display: flex; align-items: center; gap: 32px;
+      box-shadow: 0 2px 16px rgba(100,60,200,.08); z-index: 5;
+      white-space: nowrap;
+    }
+    .logo { font-size: 17px; font-weight: 800; color: #1a0a3c; }
+    .logo em { font-style: normal; color: #7c3aed; }
+    .nav-links { display: flex; gap: 24px; }
+    .nav-links a { text-decoration: none; color: #666; font-size: 14px; }
+    .nav-links a.active { color: #7c3aed; font-weight: 600; }
+    .nav-btn {
+      background: #7c3aed; color: #fff; border: none;
+      border-radius: 24px; padding: 9px 22px;
+      font-size: 13.5px; font-weight: 600; cursor: pointer;
+    }
+
+    /* ── Hero ── */
+    .hero {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 12px; text-align: center; padding: 0 20px;
+      pointer-events: none;
+    }
+    .waveform { display: flex; align-items: flex-end; gap: 3px; height: 30px; }
+    .waveform span {
+      display: block; width: 3.5px; border-radius: 3px; background: #7c3aed;
+      animation: wv 1.3s ease-in-out infinite;
+    }
+    .waveform span:nth-child(1) { height: 10px; }
+    .waveform span:nth-child(2) { height: 20px; animation-delay:.1s; }
+    .waveform span:nth-child(3) { height: 28px; animation-delay:.2s; }
+    .waveform span:nth-child(4) { height: 24px; animation-delay:.15s; }
+    .waveform span:nth-child(5) { height: 30px; animation-delay:.25s; }
+    .waveform span:nth-child(6) { height: 24px; animation-delay:.15s; }
+    .waveform span:nth-child(7) { height: 28px; animation-delay:.2s; }
+    .waveform span:nth-child(8) { height: 18px; animation-delay:.1s; }
+    .waveform span:nth-child(9) { height: 10px; }
+    @keyframes wv {
+      0%,100% { transform: scaleY(1); opacity: 1; }
+      50%      { transform: scaleY(.45); opacity: .4; }
+    }
+    .hero h1 { font-size: 60px; font-weight: 800; color: #1a0a3c; line-height: 1; }
+    .hero h1 em { font-style: normal; color: #7c3aed; }
+    .hero .tag { font-size: 18px; color: #555; }
+    .hero .tag strong { color: #7c3aed; }
+    .hero .sub { font-size: 14px; color: #999; max-width: 420px; line-height: 1.6; }
+    .hero-btns { display: flex; gap: 12px; pointer-events: all; }
+    .btn-fill {
+      background: #7c3aed; color: #fff; border: none;
+      border-radius: 40px; padding: 13px 26px;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    .btn-out {
+      background: #fff; color: #1a0a3c;
+      border: 1.5px solid #ddd; border-radius: 40px;
+      padding: 12px 26px; font-size: 14px; font-weight: 600;
+      cursor: pointer; display: flex; align-items: center; gap: 6px;
+    }
+
+    /* ── Showcase banner ── */
+    .showcase-bar {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,.9);
+      border: 1.5px solid #e8deff;
+      border-radius: 30px; padding: 6px 20px;
+      font-size: 12.5px; color: #888;
+      z-index: 6; white-space: nowrap;
+      backdrop-filter: blur(8px);
+    }
+    .showcase-bar strong { color: #7c3aed; }
+
+    /* ═══════════════════════════════════════════════
+       BUBBLE LABELS
+    ═══════════════════════════════════════════════ */
+    .blabel {
+      position: fixed; z-index: 210;
+      font-size: 11px; font-weight: 700;
+      color: #7c3aed; letter-spacing: .04em; text-transform: uppercase;
+      background: #fff; border: 1.5px solid #e0d0ff;
+      border-radius: 20px; padding: 3px 10px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* ═══════════════════════════════════════════════
+       SHARED TRIGGER
+    ═══════════════════════════════════════════════ */
+    .trigger {
+      position: fixed; bottom: 24px; z-index: 200;
+      border: none; outline: none; cursor: pointer;
+      transition: transform .2s, box-shadow .2s;
+    }
+    .trigger:hover { transform: scale(1.07) translateY(-2px); }
+    .trigger.is-open { transform: scale(1.04); }
+
+    /* ═══════════════════════════════════════════════
+       SHARED PANEL
+    ═══════════════════════════════════════════════ */
+    .panel {
+      position: fixed; bottom: 88px; width: 300px;
+      z-index: 190; display: none;
+    }
+    .panel.open {
+      display: block;
+      animation: panelUp .42s cubic-bezier(.34,1.25,.64,1) both;
+    }
+    .panel.closing {
+      animation: panelDown .28s ease both;
+    }
+    @keyframes panelUp {
+      from { opacity: 0; transform: translateY(22px) scale(.94); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes panelDown {
+      from { opacity: 1; transform: translateY(0) scale(1); }
+      to   { opacity: 0; transform: translateY(14px) scale(.94); }
+    }
+
+    /* Close button inside panel */
+    .close-btn {
+      background: none; border: none; cursor: pointer;
+      font-size: 15px; color: #bbb;
+      padding: 2px 6px; border-radius: 6px; line-height: 1;
+      transition: color .15s, background .15s;
+    }
+    .close-btn:hover { color: #555; background: #f5f0ff; }
+
+    /* ── Wave emoji ── */
+    .wave-emoji {
+      display: inline-block; font-size: 26px;
+      transform-origin: 70% 70%;
+    }
+    .wave-emoji.do-wave {
+      animation: waveHand 1.1s ease-in-out both;
+    }
+    @keyframes waveHand {
+      0%   { transform: rotate(0deg); }
+      12%  { transform: rotate(16deg); }
+      24%  { transform: rotate(-8deg); }
+      38%  { transform: rotate(16deg); }
+      52%  { transform: rotate(-4deg); }
+      65%  { transform: rotate(12deg); }
+      80%  { transform: rotate(0deg); }
+      100% { transform: rotate(0deg); }
+    }
+
+    /* ── Typing cursor ── */
+    .cursor {
+      display: inline-block; width: 2px; height: .9em;
+      background: currentColor; margin-left: 1px;
+      vertical-align: text-bottom;
+      animation: blink .55s step-end infinite;
+    }
+    @keyframes blink {
+      0%,100% { opacity: 1; }
+      50%      { opacity: 0; }
+    }
+
+    /* ── Avatar slide up ── */
+    .av-section {
+      opacity: 0; transform: translateY(14px);
+      transition: opacity .4s ease, transform .4s cubic-bezier(.34,1.2,.64,1);
+    }
+    .av-section.show { opacity: 1; transform: translateY(0); }
+
+    /* ── Chips stagger ── */
+    .chip-wrap .chip { opacity: 0; transform: translateY(8px); }
+    .chip-wrap .chip.show {
+      animation: chipIn .32s ease both;
+    }
+    @keyframes chipIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Typing dots (Option C) ── */
+    .typing-dots {
+      display: inline-flex; gap: 4px; align-items: center;
+      padding: 10px 14px;
+      background: #f0f0f0; border-radius: 18px;
+    }
+    .typing-dots i {
+      display: block; width: 7px; height: 7px; border-radius: 50%; background: #bbb;
+      animation: dotBounce 1.1s ease-in-out infinite;
+      font-style: normal;
+    }
+    .typing-dots i:nth-child(2) { animation-delay: .18s; }
+    .typing-dots i:nth-child(3) { animation-delay: .36s; }
+    @keyframes dotBounce {
+      0%,100% { transform: translateY(0); }
+      45%     { transform: translateY(-6px); }
+    }
+
+
+    /* ═══════════════════════════════════════════════
+       OPTION A ─ Classic Purple
+    ═══════════════════════════════════════════════ */
+    #trig-a {
+      right: 24px;
+      width: 56px; height: 56px; border-radius: 50%;
+      background: linear-gradient(135deg, #7c3aed, #a855f7);
+      box-shadow: 0 4px 18px rgba(124,58,237,.4);
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-size: 19px; font-weight: 800;
+    }
+    #lbl-a { bottom: 92px; right: 18px; }
+    #pan-a  { right: 24px; }
+
+    .a-card {
+      background: #fff; border-radius: 18px;
+      box-shadow: 0 8px 32px rgba(80,30,160,.14);
+    }
+    .a-head {
+      padding: 14px 16px 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid #f2eeff;
+    }
+    .a-head h4 { font-size: 14px; font-weight: 700; color: #1a0a3c; }
+    .a-body { padding: 16px 16px 14px; }
+    .a-greeting { min-height: 54px; margin-bottom: 12px; }
+    .a-text { font-size: 13.5px; color: #444; line-height: 1.55; margin-top: 5px; }
+    /* avatar row */
+    .a-av-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px 0; border-top: 1px solid #f5f0ff;
+      margin-bottom: 12px;
+    }
+    .av-circle {
+      width: 42px; height: 42px; border-radius: 50%;
+      flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    }
+    .av-circle svg { width: 24px; height: 24px; fill: rgba(255,255,255,.9); }
+    .av1 { background: linear-gradient(135deg,#b39ddb,#512da8); }
+    .av2 { background: linear-gradient(135deg,#f48fb1,#880e4f); }
+    .av3 { background: linear-gradient(135deg,#90caf9,#1565c0); }
+    /* chips */
+    .a-chips .chip {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 12px; margin-bottom: 7px;
+      background: #f7f3ff; border: 1.5px solid #ede5ff;
+      border-radius: 12px; font-size: 13px; color: #5b21b6;
+      font-weight: 500; cursor: pointer;
+      transition: background .15s, transform .15s;
+    }
+    .a-chips .chip:hover { background: #ede5ff; transform: translateX(3px); }
+    .a-chips .chip:last-child { margin-bottom: 0; }
+    .a-chips .chip em { font-style: normal; font-size: 15px; }
+    #cta-a {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      width: 100%; margin-top: 14px; padding: 12px;
+      background: linear-gradient(90deg, #7c3aed, #a855f7);
+      color: #fff; border: none; border-radius: 36px;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 3px 14px rgba(124,58,237,.32);
+      transition: box-shadow .2s, transform .15s;
+    }
+    #cta-a:hover { box-shadow: 0 5px 20px rgba(124,58,237,.42); transform: translateY(-1px); }
+
+
+    /* ═══════════════════════════════════════════════
+       OPTION B ─ Dark Premium
+    ═══════════════════════════════════════════════ */
+    #trig-b {
+      left: 24px;
+      width: 56px; height: 56px; border-radius: 50%;
+      background: #150830;
+      box-shadow: 0 4px 18px rgba(10,4,28,.35);
+      display: flex; align-items: center; justify-content: center;
+      color: #c4b5fd; font-size: 19px; font-weight: 800;
+    }
+    #lbl-b { bottom: 92px; left: 18px; }
+    #pan-b  { left: 24px; }
+
+    .b-card {
+      background: #150830; border-radius: 18px;
+      box-shadow: 0 8px 32px rgba(10,4,28,.4);
+    }
+    .b-head {
+      padding: 14px 16px 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,.07);
+    }
+    .b-head h4 { font-size: 14px; font-weight: 700; color: #e9d5ff; }
+    .b-head .close-btn { color: rgba(196,181,253,.5); }
+    .b-head .close-btn:hover { color: #c4b5fd; background: rgba(255,255,255,.07); }
+    .b-body { padding: 16px 16px 14px; }
+    .b-greeting { min-height: 54px; margin-bottom: 12px; }
+    .b-text { font-size: 13.5px; color: #c4b5fd; line-height: 1.55; margin-top: 5px; }
+    .b-av-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px 0; border-top: 1px solid rgba(255,255,255,.07);
+      margin-bottom: 12px;
+    }
+    .b-chips .chip {
+      display: flex; align-items: center; gap: 8px;
+      padding: 9px 12px; margin-bottom: 7px;
+      background: rgba(255,255,255,.06); border: 1px solid rgba(196,181,253,.18);
+      border-radius: 12px; font-size: 13px; color: #c4b5fd;
+      font-weight: 500; cursor: pointer;
+      transition: background .15s, transform .15s;
+    }
+    .b-chips .chip:hover { background: rgba(255,255,255,.11); transform: translateX(3px); }
+    .b-chips .chip:last-child { margin-bottom: 0; }
+    .b-chips .chip em { font-style: normal; font-size: 15px; }
+    #cta-b {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      width: 100%; margin-top: 14px; padding: 12px;
+      background: linear-gradient(90deg, #7c3aed, #a855f7);
+      color: #fff; border: none; border-radius: 36px;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 3px 14px rgba(124,58,237,.3);
+      transition: box-shadow .2s, transform .15s;
+    }
+    #cta-b:hover { box-shadow: 0 5px 20px rgba(124,58,237,.4); transform: translateY(-1px); }
+
+
+    /* ═══════════════════════════════════════════════
+       OPTION C ─ Chat Style
+    ═══════════════════════════════════════════════ */
+    #trig-c {
+      right: 370px;
+      width: 56px; height: 56px; border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 4px 16px rgba(0,0,0,.12);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px;
+    }
+    #lbl-c { bottom: 92px; right: 362px; }
+    #pan-c  { right: 370px; }
+
+    .c-card {
+      background: #fff; border-radius: 18px;
+      box-shadow: 0 8px 32px rgba(0,0,0,.11);
+      overflow: hidden;
+    }
+    .c-head {
+      padding: 12px 14px;
+      background: linear-gradient(90deg,#7c3aed,#9b5cf5);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .c-head-left { display: flex; align-items: center; gap: 10px; }
+    .c-av-head {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: rgba(255,255,255,.22);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 800; color: #fff;
+    }
+    .c-head-info h4 { font-size: 13.5px; font-weight: 700; color: #fff; }
+    .c-head-info p { font-size: 11px; color: rgba(255,255,255,.65); display: flex; align-items: center; gap: 4px; }
+    .online { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; display: inline-block; }
+    .c-head .close-btn { color: rgba(255,255,255,.6); font-size: 17px; }
+    .c-head .close-btn:hover { color: #fff; background: rgba(255,255,255,.15); }
+    .c-msgs { padding: 14px; min-height: 80px; }
+    .chat-bub {
+      background: #f1f1f1; border-radius: 18px 18px 18px 4px;
+      padding: 10px 13px; font-size: 13px; color: #333;
+      line-height: 1.5; max-width: 240px;
+      margin-top: 8px;
+    }
+    .c-replies {
+      padding: 10px 14px 10px;
+      border-top: 1px solid #f0f0f0;
+    }
+    .c-replies p { font-size: 11px; color: #bbb; margin-bottom: 8px; text-transform: uppercase; letter-spacing: .04em; }
+    .c-chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .c-chips-row .chip {
+      background: #f5f0ff; border: 1.5px solid #e0d0ff;
+      border-radius: 20px; padding: 6px 12px;
+      font-size: 12.5px; color: #7c3aed; font-weight: 500;
+      cursor: pointer; transition: all .15s;
+    }
+    .c-chips-row .chip:hover { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+    .c-input {
+      margin: 0 14px 14px;
+      border: 1.5px solid #ede8ff; border-radius: 24px;
+      padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .c-input span { font-size: 12.5px; color: #ccc; }
+    .c-input .mic-ic { font-size: 15px; color: #7c3aed; }
+
+
+    /* ═══════════════════════════════════════════════
+       OPTION D ─ Minimal / Clean
+    ═══════════════════════════════════════════════ */
+    #trig-d {
+      left: 370px;
+      bottom: 28px;
+      height: 46px; border-radius: 30px;
+      background: #fff; border: 2px solid #e0d0ff;
+      box-shadow: 0 3px 14px rgba(124,58,237,.1);
+      display: flex; align-items: center; gap: 9px;
+      padding: 0 20px;
+      color: #1a0a3c; font-size: 13.5px; font-weight: 600;
+    }
+    .d-pulse {
+      width: 9px; height: 9px; border-radius: 50%; background: #7c3aed;
+      animation: dPulse 2s ease-in-out infinite;
+    }
+    @keyframes dPulse {
+      0%,100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: .45; transform: scale(.7); }
+    }
+    #lbl-d { bottom: 90px; left: 362px; }
+    #pan-d  { left: 370px; }
+
+    .d-card {
+      background: #fff; border-radius: 18px;
+      border: 1.5px solid #ede8ff;
+      box-shadow: 0 6px 24px rgba(124,58,237,.09);
+    }
+    .d-top {
+      display: flex; justify-content: flex-end;
+      padding: 12px 14px 0;
+    }
+    .d-body { padding: 2px 20px 20px; }
+    .d-greet { margin-bottom: 16px; }
+    .d-emoji { font-size: 30px; display: block; margin-bottom: 8px; }
+    .d-title { font-size: 19px; font-weight: 800; color: #1a0a3c; line-height: 1.2; }
+    .d-sub { font-size: 13px; color: #aaa; margin-top: 5px; line-height: 1.4; }
+    .d-divider { height: 1px; background: #f2eeff; margin: 14px 0 12px; }
+    .d-qlabel { font-size: 11px; color: #bbb; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; margin-bottom: 10px; }
+    .d-cards .chip {
+      display: flex; align-items: center; gap: 10px;
+      padding: 11px 14px; margin-bottom: 8px;
+      border: 1.5px solid #ede8ff; border-radius: 12px;
+      cursor: pointer; transition: all .15s;
+    }
+    .d-cards .chip:hover { border-color: #7c3aed; background: #f8f4ff; }
+    .d-cards .chip:last-child { margin-bottom: 0; }
+    .d-cards .chip em { font-style: normal; font-size: 17px; }
+    .d-cards .chip span { font-size: 13.5px; font-weight: 600; color: #1a0a3c; }
+
+  </style>
+</head>
+<body>
+
+<div class="bg"></div>
+
+<!-- Decorative waves -->
+<svg class="wave-lines" viewBox="0 0 1440 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M0,50 C360,5 1080,95 1440,50"  fill="none" stroke="#7c3aed" stroke-width="1.2"/>
+  <path d="M0,65 C400,25 1040,105 1440,60" fill="none" stroke="#9b5cf5" stroke-width=".8"/>
+  <path d="M0,38 C320,80 1100,15 1440,45"  fill="none" stroke="#c4b5fd" stroke-width=".8"/>
+</svg>
+
+<!-- Nav -->
+<nav>
+  <div class="logo"><em>V</em>oiceDots</div>
+  <div class="nav-links">
+    <a href="#" class="active">Home</a>
+    <a href="#">Resources ▾</a>
+    <a href="#">Try on Website</a>
+    <a href="#">Plans</a>
+    <a href="#">Contact</a>
+  </div>
+  <button class="nav-btn">Try Now</button>
+</nav>
+
+<!-- Showcase hint -->
+<div class="showcase-bar">
+  <strong>Bubble Options</strong> — Click each one to preview the animation
+</div>
+
+<!-- Hero -->
+<div class="hero">
+  <div class="waveform">
+    <span></span><span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span>
+  </div>
+  <h1><em>V</em>oiceDots</h1>
+  <p class="tag">Let Your Website Talk – <strong>Literally.</strong></p>
+  <p class="sub">AI-Powered Avatar Voicebots that answer, assist, and convert — even while you sleep.</p>
+  <div class="hero-btns">
+    <button class="btn-fill">Try Now →</button>
+    <button class="btn-out">▶ Try on Your Website</button>
+  </div>
+</div>
+
+
+<!-- SVG person icon reused in avatars -->
+<svg style="display:none">
+  <symbol id="person" viewBox="0 0 24 24">
+    <path d="M12 12c2.67 0 4.8-2.13 4.8-4.8S14.67 2.4 12 2.4 7.2 4.53 7.2 7.2 9.33 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/>
+  </symbol>
+</svg>
+
+
+<!-- ═══════════════════════════════════════════════════════
+     OPTION A — Classic Purple  (bottom-right)
+═══════════════════════════════════════════════════════ -->
+<div class="blabel" id="lbl-a">Option A — Classic</div>
+<button class="trigger" id="trig-a" onclick="openBubble('a')">V</button>
+
+<div class="panel" id="pan-a">
+  <div class="a-card">
+    <div class="a-head">
+      <h4>VoiceDots AI</h4>
+      <button class="close-btn" onclick="closeBubble('a')">✕</button>
+    </div>
+    <div class="a-body">
+
+      <div class="a-greeting">
+        <span class="wave-emoji" id="wave-a">👋</span>
+        <div class="a-text" id="txt-a"></div>
+      </div>
+
+      <div class="a-av-row av-section" id="av-a">
+        <div class="av-circle av1">
+          <svg><use href="#person"/></svg>
+        </div>
+        <div style="flex:1">
+          <div style="font-size:13px;font-weight:600;color:#1a0a3c;">Voice Ambassador</div>
+          <div style="font-size:11px;color:#bbb;">Handles everything 24/7</div>
+        </div>
+        <span style="color:#c4b5fd;font-size:18px;font-weight:600;">›</span>
+      </div>
+
+      <div class="a-chips chip-wrap" id="chips-a">
+        <div class="chip"><em>💰</em> Show me pricing plans</div>
+        <div class="chip"><em>🚀</em> What can you do?</div>
+        <div class="chip"><em>🗺️</em> Take me to the demo</div>
+      </div>
+
+      <button id="cta-a"><span style="font-size:15px;">🎤</span> Let's Talk</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════
+     OPTION B — Dark Premium  (bottom-left)
+═══════════════════════════════════════════════════════ -->
+<div class="blabel" id="lbl-b">Option B — Dark</div>
+<button class="trigger" id="trig-b" onclick="openBubble('b')">V</button>
+
+<div class="panel" id="pan-b">
+  <div class="b-card">
+    <div class="b-head">
+      <h4>VoiceDots AI</h4>
+      <button class="close-btn" onclick="closeBubble('b')">✕</button>
+    </div>
+    <div class="b-body">
+
+      <div class="b-greeting">
+        <span class="wave-emoji" id="wave-b">👋</span>
+        <div class="b-text" id="txt-b"></div>
+      </div>
+
+      <div class="b-av-row av-section" id="av-b">
+        <div class="av-circle av2">
+          <svg><use href="#person"/></svg>
+        </div>
+        <div style="flex:1">
+          <div style="font-size:13px;font-weight:600;color:#e9d5ff;">Product Specialist</div>
+          <div style="font-size:11px;color:rgba(196,181,253,.4);">Product deep dives</div>
+        </div>
+        <span style="color:#9b5cf5;font-size:18px;font-weight:600;">›</span>
+      </div>
+
+      <div class="b-chips chip-wrap" id="chips-b">
+        <div class="chip"><em>💰</em> Show me pricing plans</div>
+        <div class="chip"><em>🚀</em> What can you do?</div>
+        <div class="chip"><em>🗺️</em> Take me to the demo</div>
+      </div>
+
+      <button id="cta-b"><span style="font-size:15px;">🎤</span> Let's Talk</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════
+     OPTION C — Chat Style  (second from right)
+═══════════════════════════════════════════════════════ -->
+<div class="blabel" id="lbl-c">Option C — Chat</div>
+<button class="trigger" id="trig-c" onclick="openBubble('c')">💬</button>
+
+<div class="panel" id="pan-c">
+  <div class="c-card">
+    <div class="c-head">
+      <div class="c-head-left">
+        <div class="c-av-head">V</div>
+        <div class="c-head-info">
+          <h4>VoiceDots AI</h4>
+          <p><span class="online"></span> Online now</p>
+        </div>
+      </div>
+      <button class="close-btn" onclick="closeBubble('c')">✕</button>
+    </div>
+
+    <div class="c-msgs" id="msgs-c">
+      <div class="typing-dots" id="dots-c"><i></i><i></i><i></i></div>
+    </div>
+
+    <div id="replies-c" style="display:none;">
+      <div class="c-replies">
+        <p>Quick replies</p>
+        <div class="c-chips-row chip-wrap" id="chips-c">
+          <div class="chip">💰 Pricing</div>
+          <div class="chip">🚀 Features</div>
+          <div class="chip">🗺️ Demo</div>
+        </div>
+      </div>
+      <div class="c-input">
+        <span>Type or speak...</span>
+        <span class="mic-ic">🎤</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════
+     OPTION D — Minimal  (second from left)
+═══════════════════════════════════════════════════════ -->
+<div class="blabel" id="lbl-d">Option D — Minimal</div>
+<button class="trigger" id="trig-d" onclick="openBubble('d')">
+  <span class="d-pulse"></span> Let's Talk
+</button>
+
+<div class="panel" id="pan-d">
+  <div class="d-card">
+    <div class="d-top">
+      <button class="close-btn" onclick="closeBubble('d')">✕</button>
+    </div>
+    <div class="d-body">
+
+      <div class="d-greet">
+        <span class="wave-emoji d-emoji" id="wave-d">👋</span>
+        <div class="d-title" id="txt-d"></div>
+        <div class="d-sub av-section" id="sub-d">I can answer questions and walk you through this site by voice.</div>
+      </div>
+
+      <div class="d-divider"></div>
+      <div class="d-qlabel">What brings you here?</div>
+
+      <div class="d-cards chip-wrap" id="chips-d">
+        <div class="chip"><em>🔍</em> <span>Explore features</span></div>
+        <div class="chip"><em>💰</em> <span>See pricing</span></div>
+        <div class="chip"><em>🎬</em> <span>Watch the demo</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<script>
+  // ── Greeting text per bubble ────────────────────────────────────
+  const GREET = {
+    a: "Hi there! I'm your VoiceDots guide. I can answer questions and navigate pages for you.",
+    b: "Hey! Ask me anything about VoiceDots — I'm here 24/7.",
+    c: "Hi! I'm here to help. Ask me anything or pick a quick reply 👇",
+    d: "Hi, I'm your VoiceDots guide.",
+  };
+
+  let active = null;       // currently open bubble id
+  let typeTimer = {};      // per-bubble typewriter intervals
+
+  // ── Open ────────────────────────────────────────────────────────
+  function openBubble(id) {
+    if (active && active !== id) closeBubble(active, true);
+    active = id;
+
+    const trig  = document.getElementById('trig-' + id);
+    const panel = document.getElementById('pan-'  + id);
+
+    trig.classList.add('is-open');
+    reset(id);
+    panel.style.display = 'block';
+    panel.classList.remove('closing');
+    // Force reflow so animation re-triggers on re-open
+    void panel.offsetWidth;
+    panel.classList.add('open');
+
+    id === 'c' ? seqChat() : seqStandard(id);
+  }
+
+  // ── Close ───────────────────────────────────────────────────────
+  function closeBubble(id, instant) {
+    const trig  = document.getElementById('trig-' + id);
+    const panel = document.getElementById('pan-'  + id);
+    if (!panel || panel.style.display === 'none') return;
+
+    trig.classList.remove('is-open');
+    if (typeTimer[id]) { clearInterval(typeTimer[id]); typeTimer[id] = null; }
+
+    if (instant) {
+      panel.style.display = 'none';
+      panel.classList.remove('open');
+    } else {
+      panel.classList.remove('open');
+      panel.classList.add('closing');
+      setTimeout(() => {
+        panel.style.display = 'none';
+        panel.classList.remove('closing');
+      }, 280);
+    }
+    if (active === id) active = null;
+  }
+
+  // ── Reset all animated parts ────────────────────────────────────
+  function reset(id) {
+    if (id === 'c') {
+      const msgs = document.getElementById('msgs-c');
+      const rep  = document.getElementById('replies-c');
+      msgs.innerHTML = '<div class="typing-dots" id="dots-c"><i></i><i></i><i></i></div>';
+      rep.style.display = 'none';
+      resetChips('chips-c');
+      return;
+    }
+
+    // wave
+    const wave = document.getElementById('wave-' + id);
+    if (wave) { wave.classList.remove('do-wave'); void wave.offsetWidth; }
+
+    // text
+    const txt = document.getElementById('txt-' + id);
+    if (txt) txt.innerHTML = '<span class="cursor"></span>';
+
+    // avatar section
+    const av = document.getElementById('av-' + id);
+    if (av) av.classList.remove('show');
+
+    // sub text (D only)
+    const sub = document.getElementById('sub-' + id);
+    if (sub) sub.classList.remove('show');
+
+    // chips
+    resetChips('chips-' + id);
+  }
+
+  function resetChips(containerId) {
+    const wrap = document.getElementById(containerId);
+    if (!wrap) return;
+    wrap.querySelectorAll('.chip').forEach(c => c.classList.remove('show'));
+  }
+
+  // ── Standard animation sequence (A, B, D) ───────────────────────
+  function seqStandard(id) {
+    // 1. Wave at 320ms
+    setTimeout(() => {
+      const wave = document.getElementById('wave-' + id);
+      if (wave) { void wave.offsetWidth; wave.classList.add('do-wave'); }
+    }, 320);
+
+    // 2. Typewriter at 550ms
+    const txt = document.getElementById('txt-' + id);
+    const text = GREET[id];
+    const speed = 30;
+    setTimeout(() => {
+      if (!txt) return;
+      // Remove cursor, start typing
+      txt.innerHTML = '';
+      let i = 0;
+      typeTimer[id] = setInterval(() => {
+        txt.textContent += text[i++];
+        if (i >= text.length) { clearInterval(typeTimer[id]); typeTimer[id] = null; showRest(id); }
+      }, speed);
+    }, 550);
+  }
+
+  // 3 & 4. Avatar + chips after typing finishes
+  function showRest(id) {
+    // Avatar
+    setTimeout(() => {
+      const av = document.getElementById('av-' + id);
+      if (av) av.classList.add('show');
+      const sub = document.getElementById('sub-' + id);
+      if (sub) sub.classList.add('show');
+    }, 180);
+
+    // Chips stagger
+    const chips = document.querySelectorAll('#chips-' + id + ' .chip');
+    chips.forEach((chip, i) => {
+      setTimeout(() => chip.classList.add('show'), 320 + i * 110);
+    });
+  }
+
+  // ── Chat sequence (C) ────────────────────────────────────────────
+  function seqChat() {
+    const msgs = document.getElementById('msgs-c');
+    const rep  = document.getElementById('replies-c');
+
+    // 1. Typing dots for 1.5s, then show message
+    setTimeout(() => {
+      const wave = document.createElement('span');
+      wave.className = 'wave-emoji'; wave.textContent = '👋';
+      wave.style.fontSize = '20px'; wave.style.display = 'block';
+      wave.style.marginBottom = '5px';
+
+      const bub = document.createElement('div');
+      bub.className = 'chat-bub'; bub.id = 'cbub-c';
+
+      msgs.innerHTML = '';
+      msgs.appendChild(wave);
+      msgs.appendChild(bub);
+
+      void wave.offsetWidth;
+      wave.classList.add('do-wave');
+
+      // Typewriter in bubble
+      const text = GREET['c'];
+      let i = 0;
+      typeTimer['c'] = setInterval(() => {
+        bub.textContent += text[i++];
+        if (i >= text.length) {
+          clearInterval(typeTimer['c']); typeTimer['c'] = null;
+          // Show quick replies
+          setTimeout(() => {
+            rep.style.display = 'block';
+            resetChips('chips-c');
+            const chips = document.querySelectorAll('#chips-c .chip');
+            chips.forEach((ch, i) => {
+              setTimeout(() => ch.classList.add('show'), i * 110);
+            });
+          }, 300);
+        }
+      }, 32);
+    }, 1500);
+  }
+</script>
+</body>
+</html>

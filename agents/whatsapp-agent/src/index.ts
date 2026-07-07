@@ -28,10 +28,87 @@ const genAI = new GoogleGenerativeAI(GOOGLE_API_KEY);
 const twilioClient = twilio(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN);
 
 // ─── Orchestration Client ────────────────────────────────────────────────────
+// The manifest is the agent's self-declaration: what events it emits and what
+// instructions it can receive. The bus stores this and sends it to the
+// orchestrator, which rebuilds its AI prompt dynamically — no orchestrator
+// code changes are needed when this agent is added, removed, or updated.
 
 const orchClient = new OrchestrationClient({
   agentId: 'whatsapp-agent',
   agentType: 'whatsapp',
+  manifest: {
+    version: '1.0.0',
+    description:
+      'Handles incoming WhatsApp messages via the Twilio sandbox. Generates and sends AI replies automatically. ' +
+      'Maintains per-user conversation history (last 6 turns). Tracks the last contact number for orchestrator follow-ups.',
+    events: [
+      {
+        name: 'whatsapp.received',
+        description: 'A customer sent a WhatsApp message to the Twilio sandbox number.',
+        schema: {
+          from: 'string — sender WhatsApp number in Twilio format (e.g. whatsapp:+14155238886)',
+          to:   'string — sandbox number that received the message',
+          body: 'string — message text',
+        },
+      },
+      {
+        name: 'whatsapp.replied',
+        description: 'The agent sent an AI-generated reply to the customer.',
+        schema: {
+          to:    'string — recipient WhatsApp number',
+          reply: 'string — reply text sent',
+        },
+      },
+      {
+        name: 'whatsapp.followup_sent',
+        description: 'The agent sent an orchestrator-triggered proactive follow-up message.',
+        schema: {
+          to:          'string — recipient WhatsApp number',
+          message:     'string — message text sent',
+          triggeredBy: 'string — always "orchestrator"',
+        },
+      },
+      {
+        name: 'whatsapp.alert_logged',
+        description: 'The agent logged a human-review alert triggered by the orchestrator.',
+        schema: {
+          instruction: 'string — the alert description from the orchestrator',
+        },
+      },
+    ],
+    instructions: [
+      {
+        name: 'send_followup_message',
+        description:
+          'Proactively send a WhatsApp message to the last customer contact (or a specified number). ' +
+          'Use when cross-channel coordination requires informing the WhatsApp user about something.',
+        parameters: {
+          message: {
+            type: 'string',
+            description: 'The message text to send to the customer (max 160 characters, friendly tone)',
+            required: true,
+          },
+          to: {
+            type: 'string',
+            description:
+              'WhatsApp number to send to in Twilio format (e.g. whatsapp:+14155238886). ' +
+              'Omit to use the last known contact.',
+          },
+        },
+      },
+      {
+        name: 'log_alert',
+        description: 'Log a human-review alert for unusual WhatsApp activity.',
+        parameters: {
+          reason: {
+            type: 'string',
+            description: 'Explanation of why this alert was triggered (shown to the human operator)',
+            required: true,
+          },
+        },
+      },
+    ],
+  },
 });
 
 // ─── Conversation State ──────────────────────────────────────────────────────
